@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your Name — Drive Through My Resume</title>
+<style>
+  :root{--ink:#10262d;--paper:#f6e7c8;--pink:#ff6b8b;--gold:#f2b134;}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);font-family:Georgia,"Times New Roman",serif;color:var(--paper)}
+  canvas{display:block}
+  #hud{position:fixed;left:20px;top:18px;pointer-events:none}
+  #hud h1{margin:0;font-size:clamp(22px,4vw,34px);font-weight:700;letter-spacing:.01em}
+  #hud p{margin:4px 0 0;font-size:15px;opacity:.8;font-style:italic}
+  #panel{position:fixed;right:20px;top:50%;transform:translate(120%,-50%);width:min(380px,calc(100vw - 40px));max-height:80vh;overflow:auto;
+    background:var(--paper);color:var(--ink);padding:22px 24px;border-radius:6px 22px 6px 22px;transition:transform .35s cubic-bezier(.2,.9,.3,1);box-shadow:0 12px 0 rgba(0,0,0,.25)}
+  #panel.open{transform:translate(0,-50%)}
+  #panel h2{margin:0 0 12px;font-size:24px}
+  #panel .item{margin:0 0 16px;line-height:1.45}
+  #panel .item b{display:block;font-size:16px}
+  #panel .item small{display:block;opacity:.65;margin:2px 0 4px}
+  #panel a{color:#c2294d}
+  #panel ul{margin:6px 0 0;padding-left:18px}
+  #pad{position:fixed;left:0;right:0;bottom:18px;display:none;justify-content:space-between;padding:0 20px;pointer-events:none}
+  #pad div{display:flex;gap:10px;pointer-events:auto}
+  #pad button{width:62px;height:62px;border-radius:50%;border:2px solid var(--paper);background:rgba(16,38,45,.6);color:var(--paper);font-size:22px;touch-action:none}
+  @media (pointer:coarse){#pad{display:flex}}
+  #hint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);font-size:14px;opacity:.75;pointer-events:none;text-align:center}
+  @media (pointer:coarse){#hint{display:none}}
+  #hint.gone{opacity:0;transition:opacity 1s}
+  :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="hud"><h1>Your Name</h1><p>Your title — drive around to explore my work</p></div>
+<div id="hint">Arrow keys or WASD to drive. Pull onto a glowing pad to read more.</div>
+<aside id="panel" aria-live="polite"></aside>
+<div id="pad"><div><button id="bL" aria-label="Steer left">◀</button><button id="bR" aria-label="Steer right">▶</button></div><div><button id="bB" aria-label="Reverse">▼</button><button id="bF" aria-label="Accelerate">▲</button></div></div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ============ EDIT YOUR RESUME HERE ============ */
+const ZONES = [
+  { title:'Experience', color:0xff6b8b, pos:[-14,-10], items:[
+    {h:'Job Title — Company', s:'2023 – Present', p:['Built X that improved Y by 30%','Led a team of 4 on Z']},
+    {h:'Previous Role — Company', s:'2021 – 2023', p:['Shipped feature A to 10k users','Automated B, saving 5 hrs/week']} ]},
+  { title:'Projects', color:0xf2b134, pos:[14,-12], items:[
+    {h:'Project One', s:'Python · React', p:['One-line description of what it does'], link:['https://github.com/yourname/project-one','View on GitHub']},
+    {h:'Project Two', s:'Java · Spring', p:['One-line description of what it does']} ]},
+  { title:'Skills', color:0x6ee7c8, pos:[-15,12], items:[
+    {h:'Languages', p:['Java, Python, JavaScript, SQL']},
+    {h:'Tools', p:['Git, Docker, AWS, Linux']} ]},
+  { title:'Contact', color:0x8fb4ff, pos:[15,13], items:[
+    {h:'Say hello', p:['you@email.com'], link:['https://linkedin.com/in/yourname','LinkedIn']},
+    {h:'Education', s:'Your University', p:['Degree, Year']} ]},
+];
+/* ================================================ */
+
+const scene = new THREE.Scene();
+const SKY = 0xf0c987;
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 35, 90);
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, .1, 200);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xfff1d6, 0x2a4a52, 1.1));
+const sun = new THREE.DirectionalLight(0xffe0b0, 1.6);
+sun.position.set(20,30,10); sun.castShadow = true;
+sun.shadow.camera.left=-30; sun.shadow.camera.right=30; sun.shadow.camera.top=30; sun.shadow.camera.bottom=-30;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60,64), new THREE.MeshStandardMaterial({color:0x1d4a54}));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(120,60,0x2f6874,0x2a5d68); grid.position.y=.01; scene.add(grid);
+
+/* Zone pads with floating labels */
+function label(text){
+  const c=document.createElement('canvas'); c.width=512; c.height=128;
+  const g=c.getContext('2d'); g.font='bold 76px Georgia'; g.textAlign='center'; g.textBaseline='middle';
+  g.fillStyle='#f6e7c8'; g.fillText(text,256,68);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true}));
+  s.scale.set(8,2,1); return s;
+}
+const pads = ZONES.map(z=>{
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(4,4,.3,48), new THREE.MeshStandardMaterial({color:z.color,emissive:z.color,emissiveIntensity:.35}));
+  m.position.set(z.pos[0],.15,z.pos[1]); m.receiveShadow=true; scene.add(m);
+  const l = label(z.title); l.position.set(z.pos[0],4.2,z.pos[1]); scene.add(l);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,3,8), new THREE.MeshStandardMaterial({color:0xf6e7c8}));
+  pole.position.set(z.pos[0],1.6,z.pos[1]); scene.add(pole);
+  return {z,m,l};
+});
+
+/* Scenery: scattered cones and boxes */
+let seed=7; const rnd=()=> (seed=(seed*16807)%2147483647)/2147483647;
+for(let i=0;i<70;i++){
+  const a=rnd()*Math.PI*2, r=8+rnd()*48, x=Math.cos(a)*r, z=Math.sin(a)*r;
+  if(pads.some(p=>Math.hypot(x-p.z.pos[0],z-p.z.pos[1])<7)) continue;
+  const tree=new THREE.Mesh(new THREE.ConeGeometry(.9+rnd()*.8,2.5+rnd()*2.5,6), new THREE.MeshStandardMaterial({color:i%3?0x2e8a73:0xe8825a,flatShading:true}));
+  tree.position.set(x,tree.geometry.parameters.height/2,z); tree.castShadow=true; scene.add(tree);
+}
+
+/* Car */
+const car=new THREE.Group();
+const body=new THREE.Mesh(new THREE.BoxGeometry(1.6,.6,3), new THREE.MeshStandardMaterial({color:0xf2b134}));
+body.position.y=.65; body.castShadow=true; car.add(body);
+const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.3,.5,1.4), new THREE.MeshStandardMaterial({color:0x10262d}));
+cabin.position.set(0,1.15,-.2); car.add(cabin);
+const wheels=[];
+[[-.9,.4,1],[.9,.4,1],[-.9,.4,-1],[.9,.4,-1]].forEach(p=>{
+  const w=new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,.35,16), new THREE.MeshStandardMaterial({color:0x1a1a1a}));
+  w.rotation.z=Math.PI/2; w.position.set(...p); car.add(w); wheels.push(w);
+});
+scene.add(car);
+let heading=0, speed=0;
+
+/* Input */
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true; document.getElementById('hint').classList.add('gone');});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+[['bL','arrowleft'],['bR','arrowright'],['bF','arrowup'],['bB','arrowdown']].forEach(([id,k])=>{
+  const b=document.getElementById(id);
+  b.addEventListener('pointerdown',()=>keys[k]=true);
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false));
+});
+
+/* Panel */
+const panel=document.getElementById('panel'); let current=null;
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function showPanel(z){
+  if(current===z) return; current=z;
+  if(!z){panel.classList.remove('open');return;}
+  panel.innerHTML=`<h2>${esc(z.title)}</h2>`+z.items.map(it=>
+    `<div class="item"><b>${esc(it.h)}</b>${it.s?`<small>${esc(it.s)}</small>`:''}`+
+    `<ul>${it.p.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`+
+    (it.link?`<a href="${esc(it.link[0])}" target="_blank" rel="noopener">${esc(it.link[1])}</a>`:'')+`</div>`).join('');
+  panel.classList.add('open');
+}
+
+/* Loop */
+const clock=new THREE.Clock(); const camPos=new THREE.Vector3();
+function tick(){
+  const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+  const f=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);
+  const s=(keys.a||keys.arrowleft?1:0)-(keys.d||keys.arrowright?1:0);
+  speed += f*14*dt; speed *= f? .99 : Math.pow(.2,dt); speed=THREE.MathUtils.clamp(speed,-6,13);
+  heading += s*Math.min(Math.abs(speed)/5,1.4)*1.9*dt*Math.sign(speed||1);
+  car.position.x+=Math.sin(heading)*speed*dt; car.position.z+=Math.cos(heading)*speed*dt;
+  const d=Math.hypot(car.position.x,car.position.z); if(d>56){car.position.multiplyScalar(56/d); speed*=.5;}
+  car.rotation.y=heading; wheels.forEach(w=>w.rotation.x+=speed*dt*2.5);
+
+  const target=new THREE.Vector3(car.position.x-Math.sin(heading)*9,6,car.position.z-Math.cos(heading)*9);
+  camPos.lerp(target,1-Math.pow(.02,dt)); camera.position.copy(camPos);
+  camera.lookAt(car.position.x,1,car.position.z);
+
+  let inside=null;
+  pads.forEach((p,i)=>{
+    p.l.position.y=4.2+Math.sin(t*2+i)*.2;
+    if(Math.hypot(car.position.x-p.z.pos[0],car.position.z-p.z.pos[1])<4) inside=p.z;
+    p.m.material.emissiveIntensity = inside===p.z ? .9 : .35;
+  });
+  showPanel(inside);
+  renderer.render(scene,camera); requestAnimationFrame(tick);
+}
+camera.position.set(0,6,-9); camPos.copy(camera.position);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+tick();
+</script>
+</body>
+</html>
